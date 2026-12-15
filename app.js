@@ -1919,7 +1919,7 @@
       <div class="card">
         <div class="card-title">Acerca de</div>
         <div class="text-secondary" style="font-size:13px">
-          FitTrack PWA v1.0<br>
+          Michimameitor PWA v1.0<br>
           Funciona offline. Los datos se guardan en tu navegador (IndexedDB).<br>
           Recuerda exportar tus datos como respaldo.
         </div>

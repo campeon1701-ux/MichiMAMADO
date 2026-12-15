@@ -1,6 +1,6 @@
 {
-  "name": "FitTrack",
-  "short_name": "FitTrack",
+  "name": "Michimameitor",
+  "short_name": "Michimameitor",
   "description": "Registro de entrenos, comidas y progresion",
   "start_url": ".",
   "display": "standalone",
