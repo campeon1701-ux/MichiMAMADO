@@ -29,7 +29,7 @@
   // ---- IndexedDB ----
   let db = null;
   const DB_NAME = 'FitTrackDB';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
 
   function openDB() {
     return new Promise((resolve, reject) => {
@@ -67,6 +67,12 @@
         // Custom sounds
         if (!d.objectStoreNames.contains('sounds')) {
           d.createObjectStore('sounds', { keyPath: 'name' });
+        }
+        // Meal plan checks
+        if (!d.objectStoreNames.contains('meal-checks')) {
+          const mcs = d.createObjectStore('meal-checks', { keyPath: 'id', autoIncrement: true });
+          mcs.createIndex('date', 'date', { unique: false });
+          mcs.createIndex('mealKey', 'mealKey', { unique: false });
         }
       };
       req.onsuccess = () => {
@@ -347,18 +353,26 @@
     state.currentProfile = profile;
     $$('.profile-btn').forEach(b => b.classList.toggle('active', b.dataset.profile === profile));
 
-    // Update nav for partner
-    const navItems = $$('.nav-item');
+    // Update first nav label for profile
+    const firstNav = $$('.nav-item')[0];
     if (profile === 'partner') {
-      navItems[0].querySelector('.nav-icon').textContent = '\u{1F3C3}';
-      navItems[0].querySelector('span:last-child').textContent = 'Cardio';
+      firstNav.textContent = 'Cardio';
+      firstNav.dataset.view = 'workout';
     } else {
-      navItems[0].querySelector('.nav-icon').textContent = '\u{1F4AA}';
-      navItems[0].querySelector('span:last-child').textContent = 'Entreno';
+      firstNav.textContent = 'Rutina';
+      firstNav.dataset.view = 'workout';
     }
+
+    // Show/hide Ejercicios tab based on profile
+    const exNav = document.querySelector('.nav-item[data-view="exercises"]');
+    if (exNav) exNav.style.display = profile === 'partner' ? 'none' : '';
 
     state.selectedDay = null;
     state.activeWorkout = null;
+    if (state.currentView === 'exercises' && profile === 'partner') {
+      state.currentView = 'workout';
+      $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'workout'));
+    }
     renderCurrentView();
   }
 
@@ -369,15 +383,14 @@
         case 'workout': renderPartnerCardio(mc); break;
         case 'timer': renderTimer(mc); break;
         case 'meals': renderMeals(mc); break;
-        case 'progress': renderPartnerProgress(mc); break;
         case 'more': renderMore(mc); break;
       }
     } else {
       switch (state.currentView) {
         case 'workout': renderWorkout(mc); break;
+        case 'exercises': renderExerciseCatalog(mc); break;
         case 'timer': renderTimer(mc); break;
         case 'meals': renderMeals(mc); break;
-        case 'progress': renderProgress(mc); break;
         case 'more': renderMore(mc); break;
       }
     }
@@ -1010,173 +1023,323 @@
   }
 
   // ---- Meals View ----
+  // ---- Exercise Catalog View ----
+  function renderExerciseCatalog(container) {
+    // Build unique muscle list from exercises
+    const muscleIds = new Set();
+    Object.values(EXERCISES).forEach(ex => {
+      muscleIds.add(ex.primary);
+      if (ex.secondary) ex.secondary.forEach(m => muscleIds.add(m));
+    });
+
+    const typeLabels = { compound: 'Compuesto', isolation: 'Aislamiento', calisthenics: 'Calistenia', isometric: 'Isometrico' };
+
+    let chipsHtml = `<button class="muscle-chip active" data-muscle="all">Todos</button>`;
+    const sortedMuscles = [...muscleIds].sort((a, b) =>
+      (MUSCLES[a]?.name || a).localeCompare(MUSCLES[b]?.name || b)
+    );
+    sortedMuscles.forEach(mId => {
+      const m = MUSCLES[mId];
+      if (m) chipsHtml += `<button class="muscle-chip" data-muscle="${mId}">${m.name}</button>`;
+    });
+
+    container.innerHTML = `
+      <div class="section-header">
+        <h2 class="section-title">Ejercicios</h2>
+      </div>
+
+      <input type="text" class="form-input mb-12" id="ex-catalog-search" placeholder="Buscar ejercicio...">
+
+      <div class="muscle-filter-wrap mb-12" id="muscle-filter-chips">
+        ${chipsHtml}
+      </div>
+
+      <div id="ex-catalog-list"></div>
+    `;
+
+    renderFilteredExercises('all', '');
+
+    // Chip filter
+    $$('#muscle-filter-chips .muscle-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        $$('#muscle-filter-chips .muscle-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        const q = ($('#ex-catalog-search')?.value || '').toLowerCase().trim();
+        renderFilteredExercises(chip.dataset.muscle, q);
+      });
+    });
+
+    // Search filter
+    $('#ex-catalog-search').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      const activeMuscle = document.querySelector('#muscle-filter-chips .muscle-chip.active')?.dataset.muscle || 'all';
+      renderFilteredExercises(activeMuscle, q);
+    });
+  }
+
+  function renderFilteredExercises(muscleFilter, searchQuery) {
+    const list = $('#ex-catalog-list');
+    if (!list) return;
+
+    const typeLabels = { compound: 'Compuesto', isolation: 'Aislamiento', calisthenics: 'Calistenia', isometric: 'Isometrico' };
+
+    const entries = Object.entries(EXERCISES).filter(([id, ex]) => {
+      // Muscle filter
+      if (muscleFilter !== 'all') {
+        const allMuscles = [ex.primary, ...(ex.secondary || [])];
+        if (!allMuscles.includes(muscleFilter)) return false;
+      }
+      // Search filter
+      if (searchQuery && searchQuery.length >= 2) {
+        const haystack = (ex.name + ' ' + (MUSCLES[ex.primary]?.name || '')).toLowerCase();
+        if (!haystack.includes(searchQuery)) return false;
+      }
+      return true;
+    });
+
+    if (entries.length === 0) {
+      list.innerHTML = `<div class="empty-state"><p>Sin resultados</p></div>`;
+      return;
+    }
+
+    list.innerHTML = entries.map(([id, ex]) => {
+      const primaryName = MUSCLES[ex.primary]?.name || ex.primary;
+      const secondaryNames = (ex.secondary || []).map(m => MUSCLES[m]?.name || m).join(', ');
+      const typeBadge = typeLabels[ex.type] || ex.type;
+      return `
+        <div class="exercise-catalog-item" data-exercise="${id}">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="ex-name" style="font-weight:600">${ex.name}</div>
+              <div class="ex-muscle">${primaryName}${secondaryNames ? ' + ' + secondaryNames : ''}</div>
+            </div>
+            <span class="ex-type-badge">${typeBadge}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    list.querySelectorAll('.exercise-catalog-item').forEach(el => {
+      el.addEventListener('click', () => showExerciseDetail(el.dataset.exercise));
+    });
+  }
+
+  // ---- Meals View (Checklist from menu.json) ----
   function renderMeals(container) {
     container.innerHTML = `
       <div class="section-header">
         <h2 class="section-title">Comidas</h2>
-        <button class="btn btn-sm btn-primary" id="btn-add-meal">+ Registrar</button>
       </div>
 
-      <div id="meals-list">
+      <div id="meals-content">
         <div class="text-center text-muted mt-16">
           <div class="spinner" style="margin:0 auto"></div>
-          <p class="mt-8">Cargando...</p>
+          <p class="mt-8">Cargando plan...</p>
         </div>
       </div>
     `;
 
-    loadMeals();
-
-    $('#btn-add-meal').addEventListener('click', showAddMealModal);
+    loadMealPlan();
   }
 
-  async function loadMeals() {
-    const meals = await dbGetAll('meals', 'profile', state.currentProfile);
-    const todayStr = today();
-    const todayMeals = meals.filter(m => m.date === todayStr).sort((a, b) => {
-      return new Date(b.timestamp) - new Date(a.timestamp);
-    });
+  async function loadMealPlan() {
+    const mc = $('#meals-content');
+    if (!mc) return;
 
-    const mealsList = $('#meals-list');
-    if (!mealsList) return;
+    // Try to fetch menu.json from same directory
+    let menuData = null;
+    try {
+      const resp = await fetch('menu.json');
+      if (resp.ok) menuData = await resp.json();
+    } catch (e) { /* no menu.json available */ }
 
-    if (todayMeals.length === 0) {
-      mealsList.innerHTML = `
+    if (!menuData || !menuData.days) {
+      mc.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon">&#127858;</div>
-          <p>No has registrado comidas hoy. Toca + para agregar.</p>
+          <p>No hay plan de comidas.</p>
+          <p class="text-secondary" style="font-size:13px;margin-top:8px">
+            Sube un archivo <strong>menu.json</strong> a tu repositorio de GitHub junto a la app.
+            La app lo detecta automaticamente.
+          </p>
+          <button class="btn btn-sm btn-secondary mt-12" id="btn-meal-free">Registrar comida libre</button>
         </div>
       `;
+      $('#btn-meal-free')?.addEventListener('click', showFreeMealModal);
       return;
     }
 
-    let totalCal = 0, totalProt = 0;
-    todayMeals.forEach(m => {
-      totalCal += m.calories || 0;
-      totalProt += m.protein || 0;
+    // Determine current day of week (lunes=0 ... domingo=6)
+    const dayNames = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
+    const jsDay = new Date().getDay(); // 0=sunday
+    const currentDayIdx = jsDay === 0 ? 6 : jsDay - 1;
+
+    // Day tabs
+    let tabsHtml = '';
+    dayNames.forEach((name, i) => {
+      const label = name.charAt(0).toUpperCase() + name.slice(1, 3);
+      tabsHtml += `<button class="day-tab ${i === currentDayIdx ? 'active' : ''}" data-dayidx="${i}">${label}</button>`;
     });
 
+    // Load today's checks from IndexedDB
+    const todayStr = today();
+    const checks = await dbGetAll('meal-checks', 'date', todayStr) || [];
+    const checkedSet = new Set(checks.map(c => c.mealKey));
+
+    mc.innerHTML = `
+      <div class="day-tabs mb-12">${tabsHtml}</div>
+      ${menuData.info ? `<div class="meal-plan-info">${escHtml(menuData.info)}</div>` : ''}
+      <div id="meal-day-content"></div>
+      <div class="mt-12">
+        <button class="btn btn-sm btn-secondary" id="btn-meal-free" style="width:100%">+ Registrar comida fuera del plan</button>
+      </div>
+      <div id="meal-free-log" class="mt-12"></div>
+    `;
+
+    state._menuData = menuData;
+    state._mealSelectedDay = currentDayIdx;
+
+    renderMealDay(currentDayIdx, checkedSet);
+    loadFreeMealLog();
+
+    // Tab switching
+    $$('.day-tab').forEach(tab => {
+      tab.addEventListener('click', async () => {
+        $$('.day-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        state._mealSelectedDay = parseInt(tab.dataset.dayidx);
+        const dayChecks = await dbGetAll('meal-checks', 'date', todayStr) || [];
+        renderMealDay(state._mealSelectedDay, new Set(dayChecks.map(c => c.mealKey)));
+      });
+    });
+
+    $('#btn-meal-free')?.addEventListener('click', showFreeMealModal);
+  }
+
+  function renderMealDay(dayIdx, checkedSet) {
+    const dc = $('#meal-day-content');
+    if (!dc || !state._menuData) return;
+
+    const dayNames = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
+    const dayKey = dayNames[dayIdx];
+    const dayPlan = state._menuData.days[dayKey];
+
+    if (!dayPlan || !dayPlan.meals) {
+      dc.innerHTML = `<div class="text-muted text-center mt-16">Sin plan para este dia</div>`;
+      return;
+    }
+
+    let totalCal = 0;
+    dayPlan.meals.forEach(m => { totalCal += m.calories || 0; });
+
     let html = `
-      <div class="card mb-12">
-        <div class="flex justify-between">
-          <div>
-            <div class="text-secondary" style="font-size:12px">Hoy</div>
-            <div class="stat-value">${totalCal > 0 ? totalCal + ' kcal' : '-'}</div>
-          </div>
-          <div class="text-right">
-            <div class="text-secondary" style="font-size:12px">Proteina</div>
-            <div class="stat-value">${totalProt > 0 ? totalProt + 'g' : '-'}</div>
-          </div>
+      <div class="card mb-8" style="padding:10px 14px">
+        <div class="flex justify-between items-center">
+          <span class="text-secondary" style="font-size:13px">${dayKey.charAt(0).toUpperCase() + dayKey.slice(1)}</span>
+          <span class="stat-value" style="font-size:14px">${totalCal} kcal total</span>
         </div>
       </div>
     `;
 
-    todayMeals.forEach(m => {
-      const time = new Date(m.timestamp).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    dayPlan.meals.forEach((meal, i) => {
+      const mealKey = `${dayKey}-${i}`;
+      const isChecked = checkedSet.has(mealKey);
       html += `
-        <div class="meal-entry">
-          <div class="meal-time">${time}</div>
-          <div class="meal-text">${escHtml(m.text)}</div>
-          ${(m.calories || m.protein) ? `
-            <div class="meal-macros">
-              ${m.calories ? `<span>${m.calories} kcal</span>` : ''}
-              ${m.protein ? `<span>${m.protein}g prot</span>` : ''}
-            </div>
-          ` : ''}
+        <div class="meal-plan-item ${isChecked ? 'checked' : ''}">
+          <label class="meal-check">
+            <input type="checkbox" data-mealkey="${mealKey}" ${isChecked ? 'checked' : ''}>
+            <span class="checkmark"></span>
+          </label>
+          <div style="flex:1;min-width:0">
+            <div class="meal-plan-name">${escHtml(meal.name)}</div>
+            <div class="meal-plan-detail">${escHtml(meal.detail || '')}</div>
+            ${meal.calories ? `<div class="text-secondary" style="font-size:12px">${meal.calories} kcal${meal.protein ? ' - ' + meal.protein + 'g prot' : ''}</div>` : ''}
+          </div>
         </div>
       `;
     });
 
-    mealsList.innerHTML = html;
-  }
+    dc.innerHTML = html;
 
-  function showAddMealModal() {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay open';
-    overlay.innerHTML = `
-      <div class="modal">
-        <div class="modal-header">
-          <h3 class="modal-title">Registrar comida</h3>
-          <button class="modal-close">&times;</button>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Que comiste?</label>
-          <textarea class="form-textarea" id="meal-text" placeholder="Ej: 2 huevos, pan tostado, jugo de naranja..."></textarea>
-        </div>
-        <div class="flex gap-8">
-          <div class="form-group flex-1">
-            <label class="form-label">Calorias (opcional)</label>
-            <input type="number" class="form-input" id="meal-cal" placeholder="kcal" inputmode="numeric">
-          </div>
-          <div class="form-group flex-1">
-            <label class="form-label">Proteina (opcional)</label>
-            <input type="number" class="form-input" id="meal-prot" placeholder="gramos" inputmode="numeric">
-          </div>
-        </div>
-        <button class="btn btn-primary btn-block" id="btn-save-meal">Guardar</button>
-      </div>
-    `;
-
-    document.body.appendChild(overlay);
-
-    overlay.querySelector('.modal-close').addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-
-    overlay.querySelector('#btn-save-meal').addEventListener('click', async () => {
-      const text = overlay.querySelector('#meal-text').value.trim();
-      if (!text) {
-        showToast('Escribe algo que comiste');
-        return;
-      }
-      await dbPut('meals', {
-        profile: state.currentProfile,
-        date: today(),
-        timestamp: new Date().toISOString(),
-        text,
-        calories: parseInt(overlay.querySelector('#meal-cal').value) || 0,
-        protein: parseInt(overlay.querySelector('#meal-prot').value) || 0,
-      });
-      overlay.remove();
-      showToast('Comida registrada');
-      loadMeals();
-    });
-  }
-
-  // ---- Progress View (Sebastian) ----
-  function renderProgress(container) {
-    container.innerHTML = `
-      <div class="section-header">
-        <h2 class="section-title">Progreso</h2>
-      </div>
-
-      <div class="tabs mb-16">
-        <button class="tab active" data-ptab="summary">Resumen</button>
-        <button class="tab" data-ptab="history">Historial</button>
-        <button class="tab" data-ptab="report">Reporte</button>
-      </div>
-
-      <div id="progress-content">
-        <div class="text-center text-muted mt-16">
-          <div class="spinner" style="margin:0 auto"></div>
-        </div>
-      </div>
-    `;
-
-    loadProgressSummary();
-
-    $$('.tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        $$('.tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        switch (tab.dataset.ptab) {
-          case 'summary': loadProgressSummary(); break;
-          case 'history': loadProgressHistory(); break;
-          case 'report': loadProgressReport(); break;
+    // Checkbox handlers
+    dc.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.addEventListener('change', async (e) => {
+        const mealKey = e.target.dataset.mealkey;
+        const todayStr = today();
+        if (e.target.checked) {
+          await dbPut('meal-checks', { mealKey, date: todayStr, timestamp: new Date().toISOString() });
+          e.target.closest('.meal-plan-item')?.classList.add('checked');
+        } else {
+          // Remove the check
+          const allChecks = await dbGetAll('meal-checks', 'date', todayStr);
+          const toRemove = allChecks.find(c => c.mealKey === mealKey);
+          if (toRemove) await dbDelete('meal-checks', toRemove.id);
+          e.target.closest('.meal-plan-item')?.classList.remove('checked');
         }
       });
     });
   }
 
+  function showFreeMealModal() {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay open';
+    overlay.innerHTML = `
+      <div class="modal">
+        <div class="modal-header">
+          <h3 class="modal-title">Comida fuera del plan</h3>
+          <button class="modal-close">&times;</button>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Que comiste?</label>
+          <textarea class="form-textarea" id="meal-free-text" placeholder="Ej: pizza con amigos, 2 rebanadas..."></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" id="btn-save-free-meal">Guardar</button>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.querySelector('.modal-close').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+
+    overlay.querySelector('#btn-save-free-meal').addEventListener('click', async () => {
+      const text = overlay.querySelector('#meal-free-text').value.trim();
+      if (!text) { showToast('Escribe algo'); return; }
+      await dbPut('meals', {
+        profile: state.currentProfile,
+        date: today(),
+        timestamp: new Date().toISOString(),
+        text,
+        type: 'free',
+      });
+      overlay.remove();
+      showToast('Registrado');
+      loadFreeMealLog();
+    });
+  }
+
+  async function loadFreeMealLog() {
+    const container = $('#meal-free-log');
+    if (!container) return;
+    const meals = await dbGetAll('meals', 'profile', state.currentProfile);
+    const todayStr = today();
+    const freeMeals = meals.filter(m => m.date === todayStr && m.type === 'free').sort((a, b) =>
+      new Date(b.timestamp) - new Date(a.timestamp)
+    );
+    if (freeMeals.length === 0) { container.innerHTML = ''; return; }
+
+    container.innerHTML = `
+      <div class="form-label">Comidas fuera del plan hoy:</div>
+      ${freeMeals.map(m => {
+        const time = new Date(m.timestamp).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+        return `<div class="card mb-8" style="padding:10px 14px">
+          <div class="text-secondary" style="font-size:11px">${time}</div>
+          <div style="font-size:14px">${escHtml(m.text)}</div>
+        </div>`;
+      }).join('')}
+    `;
+  }
+
+  // ---- Progress (inside More) ----
   async function loadProgressSummary() {
     const logs = await dbGetAll('workouts', 'profile', state.currentProfile);
     const pc = $('#progress-content');
@@ -1295,7 +1458,8 @@
 
   async function loadProgressReport() {
     const logs = await dbGetAll('workouts', 'profile', state.currentProfile);
-    const meals = await dbGetAll('meals', 'profile', state.currentProfile);
+    const freeMeals = await dbGetAll('meals', 'profile', state.currentProfile);
+    const mealChecks = await dbGetAll('meal-checks') || [];
     const pc = $('#progress-content');
     if (!pc) return;
 
@@ -1312,12 +1476,14 @@
         sets: l.sets,
         variant: l.variant,
       })),
-      meals: meals.map(m => ({
+      mealChecks: mealChecks.map(c => ({
+        date: c.date,
+        mealKey: c.mealKey,
+      })),
+      freeMeals: freeMeals.filter(m => m.type === 'free').map(m => ({
         date: m.date,
         time: m.timestamp,
         text: m.text,
-        calories: m.calories,
-        protein: m.protein,
       })),
     };
 
@@ -1634,6 +1800,26 @@
   }
 
   // ---- Partner Progress ----
+  async function loadPartnerProgressInline() {
+    const container = $('#partner-progress-content');
+    if (!container) return;
+    const logs = await dbGetAll('cardio', 'profile', 'partner');
+    if (logs.length === 0) {
+      container.innerHTML = `<div class="text-muted text-center" style="padding:12px">Sin registros de cardio aun.</div>`;
+      return;
+    }
+    const sorted = logs.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    let html = `<div class="stat-row mb-8"><span class="stat-label">Sesiones totales</span><span class="stat-value">${logs.length}</span></div>`;
+    sorted.slice(0, 5).forEach(log => {
+      html += `<div class="log-entry">
+        <div class="log-date">${formatDate(log.date)}</div>
+        <div class="log-exercise">${log.protocol || log.type || 'Cardio'}</div>
+        <div class="log-sets">${log.duration ? log.duration + ' min' : ''}${log.calories ? ' | ' + log.calories + ' kcal' : ''}</div>
+      </div>`;
+    });
+    container.innerHTML = html;
+  }
+
   async function renderPartnerProgress(container) {
     const logs = await dbGetAll('cardio', 'profile', 'partner');
     container.innerHTML = `
@@ -1677,6 +1863,22 @@
       </div>
 
       <div class="card">
+        <div class="card-title">Progreso</div>
+        ${state.currentProfile === 'partner' ? `
+          <div id="partner-progress-content"></div>
+        ` : `
+          <div class="tabs mb-12">
+            <button class="tab active" data-ptab="summary">Resumen</button>
+            <button class="tab" data-ptab="history">Historial</button>
+            <button class="tab" data-ptab="report">Reporte</button>
+          </div>
+          <div id="progress-content">
+            <div class="text-center text-muted"><div class="spinner" style="margin:0 auto"></div></div>
+          </div>
+        `}
+      </div>
+
+      <div class="card">
         <div class="card-title">Datos</div>
 
         <div class="settings-item">
@@ -1705,13 +1907,6 @@
       </div>
 
       <div class="card">
-        <div class="card-title">Catalogo de ejercicios</div>
-        <div class="card-subtitle">Busca cualquier ejercicio</div>
-        <input type="text" class="form-input" id="exercise-search" placeholder="Buscar ejercicio...">
-        <div id="exercise-results" class="mt-12"></div>
-      </div>
-
-      <div class="card">
         <div class="card-title">Fondo de pantalla</div>
         <div class="card-subtitle">Personaliza el fondo de la app</div>
         <div id="wallpaper-preview-container"></div>
@@ -1736,10 +1931,11 @@
       const data = {
         workouts: await dbGetAll('workouts'),
         meals: await dbGetAll('meals'),
+        'meal-checks': await dbGetAll('meal-checks'),
         cardio: await dbGetAll('cardio'),
         settings: await dbGetAll('settings'),
         exportDate: new Date().toISOString(),
-        version: 1,
+        version: 2,
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1780,6 +1976,12 @@
               await dbPut('cardio', item);
             }
           }
+          if (data['meal-checks']) {
+            for (const item of data['meal-checks']) {
+              delete item.id;
+              await dbPut('meal-checks', item);
+            }
+          }
           showToast('Datos importados correctamente');
         } catch (err) {
           showToast('Error al importar: archivo invalido');
@@ -1818,35 +2020,34 @@
           deleted++;
         }
       }
+      const mealChecks = await dbGetAll('meal-checks');
+      for (const mc of mealChecks) {
+        if (mc.date < cutoff) {
+          await dbDelete('meal-checks', mc.id);
+          deleted++;
+        }
+      }
 
       showToast(`${deleted} registros archivados`);
     });
 
-    // Exercise search
-    $('#exercise-search').addEventListener('input', (e) => {
-      const q = e.target.value.toLowerCase().trim();
-      const results = $('#exercise-results');
-      if (q.length < 2) {
-        results.innerHTML = '';
-        return;
-      }
-
-      const matches = Object.entries(EXERCISES).filter(([id, ex]) =>
-        ex.name.toLowerCase().includes(q) ||
-        (MUSCLES[ex.primary]?.name || '').toLowerCase().includes(q)
-      ).slice(0, 10);
-
-      results.innerHTML = matches.map(([id, ex]) => `
-        <div class="exercise-item mb-8" data-exercise="${id}" style="cursor:pointer">
-          <div class="ex-name">${ex.name}</div>
-          <div class="ex-info">${MUSCLES[ex.primary]?.name || ex.primary}</div>
-        </div>
-      `).join('');
-
-      results.querySelectorAll('.exercise-item').forEach(el => {
-        el.addEventListener('click', () => showExerciseDetail(el.dataset.exercise));
+    // Progress section
+    if (state.currentProfile === 'partner') {
+      loadPartnerProgressInline();
+    } else {
+      loadProgressSummary();
+      $$('.tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          $$('.tab').forEach(t => t.classList.remove('active'));
+          tab.classList.add('active');
+          switch (tab.dataset.ptab) {
+            case 'summary': loadProgressSummary(); break;
+            case 'history': loadProgressHistory(); break;
+            case 'report': loadProgressReport(); break;
+          }
+        });
       });
-    });
+    }
 
     // Wallpaper preview
     loadWallpaperPreview();

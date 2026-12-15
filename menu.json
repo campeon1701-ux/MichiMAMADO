@@ -1,0 +1,66 @@
+{
+  "info": "Plan semanal - ajusta las cantidades segun tu objetivo calorico",
+  "days": {
+    "lunes": {
+      "meals": [
+        { "name": "Desayuno", "detail": "Avena con platano, 2 huevos revueltos, cafe", "calories": 520, "protein": 28 },
+        { "name": "Media manana", "detail": "Yogur griego con nueces", "calories": 220, "protein": 15 },
+        { "name": "Comida", "detail": "Arroz con pollo a la plancha, ensalada mixta", "calories": 650, "protein": 42 },
+        { "name": "Merienda", "detail": "Tostada con aguacate y pavo", "calories": 280, "protein": 18 },
+        { "name": "Cena", "detail": "Tortilla francesa 3 huevos con atun, pan integral", "calories": 480, "protein": 35 }
+      ]
+    },
+    "martes": {
+      "meals": [
+        { "name": "Desayuno", "detail": "Tostadas integrales con jamon serrano, tomate, aceite de oliva", "calories": 450, "protein": 22 },
+        { "name": "Media manana", "detail": "Batido de proteinas con leche y platano", "calories": 320, "protein": 30 },
+        { "name": "Comida", "detail": "Lentejas con verduras, pan", "calories": 600, "protein": 28 },
+        { "name": "Merienda", "detail": "Queso fresco con membrillo", "calories": 200, "protein": 12 },
+        { "name": "Cena", "detail": "Salmon a la plancha con patatas cocidas y brocoli", "calories": 550, "protein": 38 }
+      ]
+    },
+    "miercoles": {
+      "meals": [
+        { "name": "Desayuno", "detail": "Avena con frutos rojos, 2 huevos cocidos", "calories": 480, "protein": 26 },
+        { "name": "Media manana", "detail": "Fruta de temporada y almendras", "calories": 200, "protein": 6 },
+        { "name": "Comida", "detail": "Pasta integral con carne picada y salsa de tomate", "calories": 680, "protein": 40 },
+        { "name": "Merienda", "detail": "Yogur con granola", "calories": 250, "protein": 14 },
+        { "name": "Cena", "detail": "Pechuga de pavo a la plancha con ensalada cesar", "calories": 420, "protein": 36 }
+      ]
+    },
+    "jueves": {
+      "meals": [
+        { "name": "Desayuno", "detail": "Tortitas de avena con miel, cafe con leche", "calories": 440, "protein": 18 },
+        { "name": "Media manana", "detail": "Batido proteico con avena", "calories": 350, "protein": 32 },
+        { "name": "Comida", "detail": "Garbanzos con espinacas, arroz blanco", "calories": 580, "protein": 24 },
+        { "name": "Merienda", "detail": "Bocadillo pequeno de atun", "calories": 300, "protein": 22 },
+        { "name": "Cena", "detail": "Revuelto de huevos con gambas y esparragos", "calories": 400, "protein": 30 }
+      ]
+    },
+    "viernes": {
+      "meals": [
+        { "name": "Desayuno", "detail": "Pan integral con aguacate y huevo pochado", "calories": 480, "protein": 20 },
+        { "name": "Media manana", "detail": "Yogur griego con miel", "calories": 180, "protein": 14 },
+        { "name": "Comida", "detail": "Filete de ternera con patatas asadas y pimientos", "calories": 700, "protein": 45 },
+        { "name": "Merienda", "detail": "Frutos secos variados", "calories": 250, "protein": 8 },
+        { "name": "Cena", "detail": "Ensalada de quinoa con pollo y aguacate", "calories": 450, "protein": 32 }
+      ]
+    },
+    "sabado": {
+      "meals": [
+        { "name": "Brunch", "detail": "Huevos benedictinos, zumo natural, cafe", "calories": 600, "protein": 28 },
+        { "name": "Comida", "detail": "Paella o arroz variado", "calories": 700, "protein": 35 },
+        { "name": "Merienda", "detail": "Fruta y queso", "calories": 220, "protein": 10 },
+        { "name": "Cena", "detail": "Pizza casera o cena libre", "calories": 650, "protein": 25 }
+      ]
+    },
+    "domingo": {
+      "meals": [
+        { "name": "Desayuno", "detail": "Churros o tostadas, cafe con leche", "calories": 450, "protein": 10 },
+        { "name": "Comida", "detail": "Cocido / guiso tradicional", "calories": 750, "protein": 40 },
+        { "name": "Merienda", "detail": "Postre casero o fruta", "calories": 250, "protein": 4 },
+        { "name": "Cena", "detail": "Cena ligera: crema de verduras con queso", "calories": 350, "protein": 15 }
+      ]
+    }
+  }
+}

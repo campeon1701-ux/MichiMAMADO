@@ -101,6 +101,134 @@
       font-size: 13px;
     }
 
+    /* ---- Exercise Catalog ---- */
+    .muscle-filter-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .muscle-chip {
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: var(--transition);
+    }
+    .muscle-chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .exercise-catalog-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--bg-card);
+      border-radius: var(--radius-sm);
+      margin-bottom: 6px;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+    .exercise-catalog-item:active {
+      background: var(--bg-card-hover);
+    }
+    .exercise-catalog-item .ex-muscle {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .exercise-catalog-item .ex-type-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 10px;
+      background: var(--accent-dim);
+      color: var(--accent-light);
+      margin-left: auto;
+      white-space: nowrap;
+    }
+
+    /* ---- Meal Plan Checklist ---- */
+    .meal-plan-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg-card);
+      border-radius: var(--radius-sm);
+      margin-bottom: 6px;
+    }
+    .meal-check {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--border-light);
+      background: transparent;
+      color: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      font-size: 14px;
+      margin-top: 2px;
+      transition: var(--transition);
+    }
+    .meal-check.checked {
+      background: var(--success);
+      border-color: var(--success);
+      color: #fff;
+    }
+    .meal-plan-info {
+      flex: 1;
+    }
+    .meal-plan-name {
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .meal-plan-detail {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .meal-plan-item.skipped {
+      opacity: 0.5;
+    }
+    .meal-plan-item.replaced .meal-plan-name {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+    .meal-replacement {
+      font-size: 12px;
+      color: var(--warning);
+      margin-top: 4px;
+    }
+    .day-tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .day-tab {
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      white-space: nowrap;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .day-tab.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
     /* ---- App Shell ---- */
     #app {
       display: flex;
@@ -1305,8 +1433,8 @@
       </div>
       <div class="header-right">
         <div class="profile-switcher">
-          <button class="profile-btn active" data-profile="sebastian">Seb</button>
-          <button class="profile-btn" data-profile="partner">Pareja</button>
+          <button class="profile-btn active" data-profile="sebastian">Fuerza</button>
+          <button class="profile-btn" data-profile="partner">Cardio</button>
         </div>
         <button class="header-btn" id="btn-settings" title="Ajustes">&#9881;</button>
       </div>
@@ -1321,7 +1449,11 @@
     <nav class="bottom-nav" id="bottom-nav">
       <button class="nav-item active" data-view="workout">
         <span class="nav-icon">&#128170;</span>
-        <span>Entreno</span>
+        <span>Rutina</span>
+      </button>
+      <button class="nav-item" data-view="exercises">
+        <span class="nav-icon">&#127947;</span>
+        <span>Ejercicios</span>
       </button>
       <button class="nav-item" data-view="timer">
         <span class="nav-icon">&#9201;</span>
@@ -1330,10 +1462,6 @@
       <button class="nav-item" data-view="meals">
         <span class="nav-icon">&#127858;</span>
         <span>Comidas</span>
-      </button>
-      <button class="nav-item" data-view="progress">
-        <span class="nav-icon">&#128200;</span>
-        <span>Progreso</span>
       </button>
       <button class="nav-item" data-view="more">
         <span class="nav-icon">&#8943;</span>

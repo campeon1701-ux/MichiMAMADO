@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fittrack-v1';
+const CACHE_NAME = 'fittrack-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -31,13 +31,29 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Fetch - cache first, then network
+// Fetch - network first for menu.json (so updates are detected), cache first for everything else
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+
+  // menu.json: network first so plan updates show immediately
+  if (url.pathname.endsWith('menu.json')) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response.status === 200) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      }).catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Everything else: cache first
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
-        // Cache new requests
         if (response.status === 200 && event.request.method === 'GET') {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
@@ -46,7 +62,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       }).catch(() => {
-        // Offline fallback
         return caches.match('./index.html');
       });
     })
