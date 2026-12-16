@@ -694,7 +694,11 @@
       </div>
 
       <div class="card">
-        <div class="card-title">${exData ? exData.name : currentEx.id}</div>
+        <div class="flex items-center justify-between">
+          <div class="card-title" id="ex-name-display">${currentEx.customName || (exData ? exData.name : currentEx.id)}</div>
+          <button class="btn btn-sm btn-secondary" id="btn-edit-exname" title="Editar nombre" style="padding:4px 8px;font-size:12px">&#9998;</button>
+        </div>
+        ${currentEx.customName ? `<div class="text-secondary" style="font-size:11px;margin-bottom:4px">Original: ${exData ? exData.name : currentEx.id}</div>` : ''}
         <div class="card-subtitle">Objetivo: ${currentEx.targetSets} x ${currentEx.targetReps}</div>
         ${currentEx.variant ? `<span class="variant-badge mb-8">${currentEx.variant}</span>` : ''}
         ${currentEx.optional ? '<span class="optional-tag">OPCIONAL</span>' : ''}
@@ -702,7 +706,10 @@
         <div class="mt-12">
           <div class="flex items-center justify-between mb-8">
             <div class="form-label" style="margin-bottom:0">Sets</div>
-            <button class="btn btn-sm btn-secondary" id="btn-add-set">+ Set</button>
+            <div class="flex gap-8">
+              <button class="btn btn-sm btn-secondary" id="btn-remove-set" ${currentEx.sets.length <= 1 ? 'disabled style="opacity:0.4"' : ''}>- Set</button>
+              <button class="btn btn-sm btn-secondary" id="btn-add-set">+ Set</button>
+            </div>
           </div>
 
           <div class="flex items-center gap-8 mb-8">
@@ -746,8 +753,14 @@
 
     $('#btn-add-set').addEventListener('click', () => {
       currentEx.sets.push({ weight: 0, reps: 0, done: false });
-      $('#sets-container').innerHTML = renderSetsInputs(currentEx, exData);
-      bindSetEvents(currentEx, exData);
+      renderActiveWorkout(container);
+    });
+
+    $('#btn-remove-set').addEventListener('click', () => {
+      if (currentEx.sets.length > 1) {
+        currentEx.sets.pop();
+        renderActiveWorkout(container);
+      }
     });
 
     $('#btn-prev-ex').addEventListener('click', () => {
@@ -769,6 +782,21 @@
         state.selectedDay = null;
         renderWorkout(container);
         showToast('Entreno guardado con exito!');
+      }
+    });
+
+    $('#btn-edit-exname').addEventListener('click', () => {
+      const originalName = exData ? exData.name : currentEx.id;
+      const current = currentEx.customName || originalName;
+      const newName = prompt('Nombre del ejercicio (si hiciste otro, escribe cual):', current);
+      if (newName !== null && newName.trim() !== '') {
+        const trimmed = newName.trim();
+        if (trimmed === originalName) {
+          delete currentEx.customName;
+        } else {
+          currentEx.customName = trimmed;
+        }
+        renderActiveWorkout(container);
       }
     });
 
@@ -842,7 +870,7 @@
     for (const ex of wo.exercises) {
       const doneSets = ex.sets.filter(s => s.done);
       if (doneSets.length > 0) {
-        await dbPut('workouts', {
+        const record = {
           profile: state.currentProfile,
           exerciseId: ex.id,
           date: wo.date,
@@ -852,7 +880,9 @@
           sets: doneSets,
           variant: ex.variant || null,
           timestamp: new Date().toISOString(),
-        });
+        };
+        if (ex.customName) record.customName = ex.customName;
+        await dbPut('workouts', record);
       }
     }
   }
@@ -1446,7 +1476,7 @@
         const setsStr = log.sets.map(s => `${s.weight || '-'}kg x ${s.reps || s.time || '-'}`).join(', ');
         html += `
           <div class="log-entry">
-            <div class="log-exercise">${ex ? ex.name : log.exerciseId}</div>
+            <div class="log-exercise">${log.customName ? log.customName + ' <span style="font-size:11px;color:var(--text-muted)">(orig: ' + (ex ? ex.name : log.exerciseId) + ')</span>' : (ex ? ex.name : log.exerciseId)}</div>
             <div class="log-sets">${setsStr}</div>
           </div>
         `;
@@ -1467,15 +1497,22 @@
     const report = {
       profile: state.currentProfile,
       generatedAt: new Date().toISOString(),
-      workouts: logs.map(l => ({
-        date: l.date,
-        exercise: EXERCISES[l.exerciseId]?.name || l.exerciseId,
-        exerciseId: l.exerciseId,
-        week: l.week,
-        dayName: l.dayName,
-        sets: l.sets,
-        variant: l.variant,
-      })),
+      workouts: logs.map(l => {
+        const entry = {
+          date: l.date,
+          exercise: EXERCISES[l.exerciseId]?.name || l.exerciseId,
+          exerciseId: l.exerciseId,
+          week: l.week,
+          dayName: l.dayName,
+          sets: l.sets,
+          variant: l.variant,
+        };
+        if (l.customName) {
+          entry.customName = l.customName;
+          entry.note = `Cambio: se hizo "${l.customName}" en lugar de "${entry.exercise}"`;
+        }
+        return entry;
+      }),
       mealChecks: mealChecks.map(c => ({
         date: c.date,
         mealKey: c.mealKey,
