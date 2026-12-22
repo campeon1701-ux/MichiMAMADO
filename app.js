@@ -24,6 +24,9 @@
     cardioRunning: false,
     cardioInterval: null,
     editingRoutine: false,
+    dayOverrides: {}, // temp name overrides: { 'exerciseId': 'custom name' }
+    activeRoutineSource: null, // 'default' | customRoutineId
+    customRoutinesList: [],
   };
 
   // ---- IndexedDB ----
@@ -401,6 +404,10 @@
   // ============================================================
 
   // ---- Workout View (Sebastian) ----
+  async function loadCustomRoutines() {
+    state.customRoutinesList = await dbGetAll('customRoutines') || [];
+  }
+
   function renderWorkout(container) {
     if (state.activeWorkout) {
       renderActiveWorkout(container);
@@ -411,61 +418,99 @@
       return;
     }
 
-    const routine = ROUTINES_SEBASTIAN;
+    loadCustomRoutines().then(() => renderWorkoutList(container));
+  }
+
+  function renderWorkoutList(container) {
+    const isCustom = state.activeRoutineSource && state.activeRoutineSource !== 'default';
+    const customRoutine = isCustom ? state.customRoutinesList.find(r => r.id === state.activeRoutineSource) : null;
+    const routine = customRoutine || ROUTINES_SEBASTIAN;
+    const weekIdx = Math.min(state.selectedWeek, (routine.weeks || []).length - 1);
+    state.selectedWeek = Math.max(0, weekIdx);
     const week = routine.weeks[state.selectedWeek];
 
+    // Routine selector tabs
     let html = `
       <div class="section-header">
-        <h2 class="section-title">${routine.name}</h2>
+        <h2 class="section-title">${routine.name || 'Rutina'}</h2>
       </div>
 
-      <div class="week-selector">
-        ${routine.weeks.map((_, i) => `
-          <button class="week-btn ${i === state.selectedWeek ? 'active' : ''}" data-week="${i}">
-            S${i + 1}
+      <div class="flex gap-8 mb-12" style="overflow-x:auto;padding-bottom:4px">
+        <button class="week-btn routine-tab ${!isCustom ? 'active' : ''}" data-routine="default" style="white-space:nowrap;font-size:12px">
+          Predeterminada
+        </button>
+        ${state.customRoutinesList.map(cr => `
+          <button class="week-btn routine-tab ${state.activeRoutineSource === cr.id ? 'active' : ''}" data-routine="${cr.id}" style="white-space:nowrap;font-size:12px">
+            ${escHtml(cr.name)}
           </button>
         `).join('')}
       </div>
     `;
 
-    week.days.forEach((day, i) => {
-      const pairCount = day.isCalisthenics
-        ? day.blocks.reduce((sum, b) => sum + b.exercises.length, 0)
-        : day.pairs.length;
-
+    if (week) {
       html += `
-        <div class="card day-card" data-day="${i}">
-          <div class="flex items-center gap-12">
-            <div class="day-number">${day.dayNumber}</div>
-            <div class="flex-1">
-              <div class="day-name">${day.name}</div>
-              <div class="day-focus">${day.focus}</div>
-              <div class="day-exercises">${pairCount} ejercicios${day.isCalisthenics ? '' : ' en superseries'}</div>
-            </div>
-            <span style="font-size:24px;color:var(--text-muted)">&#8250;</span>
-          </div>
+        <div class="week-selector">
+          ${routine.weeks.map((_, i) => `
+            <button class="week-btn ${i === state.selectedWeek ? 'active' : ''}" data-week="${i}">
+              S${i + 1}
+            </button>
+          `).join('')}
         </div>
       `;
-    });
+
+      week.days.forEach((day, i) => {
+        const pairCount = day.isCalisthenics
+          ? day.blocks.reduce((sum, b) => sum + b.exercises.length, 0)
+          : (day.pairs || []).length;
+
+        html += `
+          <div class="card day-card" data-day="${i}">
+            <div class="flex items-center gap-12">
+              <div class="day-number">${day.dayNumber}</div>
+              <div class="flex-1">
+                <div class="day-name">${day.name}</div>
+                <div class="day-focus">${day.focus}</div>
+                <div class="day-exercises">${pairCount} ejercicio${pairCount !== 1 ? 's' : ''}</div>
+              </div>
+              <span style="font-size:24px;color:var(--text-muted)">&#8250;</span>
+            </div>
+          </div>
+        `;
+      });
+    }
 
     html += `
-      <div class="mt-16">
-        <button class="btn btn-secondary btn-block" id="btn-custom-routine">
-          + Crear rutina personalizada
+      <div class="mt-16 flex gap-8">
+        <button class="btn btn-secondary flex-1" id="btn-custom-routine">
+          + Nueva rutina
         </button>
+        ${isCustom ? `<button class="btn btn-danger btn-sm" id="btn-delete-routine" title="Borrar rutina">&#128465;</button>` : ''}
       </div>
     `;
 
     container.innerHTML = html;
 
-    // Events
-    $$('.week-btn').forEach(b => {
+    // Routine tab events
+    $$('.routine-tab').forEach(b => {
       b.addEventListener('click', () => {
-        state.selectedWeek = parseInt(b.dataset.week);
-        renderWorkout(container);
+        const rId = b.dataset.routine;
+        state.activeRoutineSource = rId === 'default' ? null : parseInt(rId);
+        state.selectedWeek = 0;
+        renderWorkoutList(container);
       });
     });
 
+    // Week selector
+    $$('.week-btn:not(.routine-tab)').forEach(b => {
+      if (b.dataset.week !== undefined) {
+        b.addEventListener('click', () => {
+          state.selectedWeek = parseInt(b.dataset.week);
+          renderWorkoutList(container);
+        });
+      }
+    });
+
+    // Day cards
     $$('.day-card').forEach(c => {
       c.addEventListener('click', () => {
         state.selectedDay = parseInt(c.dataset.day);
@@ -473,18 +518,375 @@
       });
     });
 
+    // Create custom routine
     const customBtn = $('#btn-custom-routine');
     if (customBtn) {
       customBtn.addEventListener('click', () => {
-        showToast('Creador de rutinas - proximamente');
+        renderCustomRoutineCreator(container);
+      });
+    }
+
+    // Delete custom routine
+    const delBtn = $('#btn-delete-routine');
+    if (delBtn) {
+      delBtn.addEventListener('click', async () => {
+        if (confirm('Borrar esta rutina personalizada?')) {
+          await dbDelete('customRoutines', state.activeRoutineSource);
+          state.activeRoutineSource = null;
+          state.selectedWeek = 0;
+          renderWorkout(container);
+          showToast('Rutina borrada');
+        }
       });
     }
   }
 
+  // ---- Custom Routine Creator ----
+  function renderCustomRoutineCreator(container) {
+    const allExercises = Object.entries(EXERCISES).map(([id, ex]) => ({ id, ...ex }));
+    const muscleGroups = [...new Set(allExercises.flatMap(e => e.muscles || []))].sort();
+
+    let html = `
+      <div class="flex items-center mb-16">
+        <button class="header-btn" id="btn-back-creator" style="margin-right:12px">&#8249;</button>
+        <div class="card-title">Nueva rutina personalizada</div>
+      </div>
+
+      <div class="card mb-12">
+        <div class="form-label">Nombre de la rutina</div>
+        <input class="form-input" id="routine-name" placeholder="Ej: Mi rutina de fuerza" value="">
+      </div>
+
+      <div class="card mb-12">
+        <div class="form-label">Semanas</div>
+        <div class="flex gap-8 items-center">
+          <button class="btn btn-sm btn-secondary" id="btn-fewer-weeks">-</button>
+          <span id="week-count" style="min-width:30px;text-align:center">1</span>
+          <button class="btn btn-sm btn-secondary" id="btn-more-weeks">+</button>
+        </div>
+        <div class="text-secondary" style="font-size:11px;margin-top:4px">Cada semana tendra los mismos dias (puedes editar ejercicios antes de entrenar)</div>
+      </div>
+
+      <div id="days-builder"></div>
+
+      <div class="mt-12">
+        <button class="btn btn-secondary btn-block mb-8" id="btn-add-day">+ Agregar dia</button>
+        <button class="btn btn-primary btn-block" id="btn-save-routine">Guardar rutina</button>
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    const routineState = { name: '', weeks: 1, days: [] };
+
+    function addDay() {
+      routineState.days.push({ name: `Dia ${routineState.days.length + 1}`, focus: '', pairs: [] });
+      renderDaysBuilder();
+    }
+
+    function renderDaysBuilder() {
+      const daysEl = $('#days-builder');
+      let dhtml = '';
+
+      routineState.days.forEach((day, di) => {
+        dhtml += `
+          <div class="card mb-12" data-dayidx="${di}">
+            <div class="flex items-center justify-between mb-8">
+              <div class="card-title" style="margin-bottom:0">Dia ${di + 1}</div>
+              <button class="btn btn-sm btn-danger btn-remove-day" data-di="${di}" style="padding:2px 8px">&#10005;</button>
+            </div>
+            <div class="flex gap-8 mb-8">
+              <input class="form-input day-name-input" data-di="${di}" placeholder="Nombre (ej: Pecho y espalda)" value="${escHtml(day.name)}" style="flex:1">
+              <input class="form-input day-focus-input" data-di="${di}" placeholder="Enfoque" value="${escHtml(day.focus)}" style="flex:1">
+            </div>
+        `;
+
+        day.pairs.forEach((pair, pi) => {
+          const exA = EXERCISES[pair.a.id];
+          const exB = pair.b ? EXERCISES[pair.b.id] : null;
+          dhtml += `
+            <div class="pair-row mb-4" style="font-size:13px">
+              <div class="flex items-center gap-4 flex-1">
+                <span class="ex-icon" style="font-size:10px">A</span>
+                <span>${exA ? exA.name : pair.a.id}</span>
+                <span class="text-secondary" style="font-size:11px">${pair.a.sets}x${pair.a.reps}</span>
+              </div>
+              ${exB ? `
+                <div class="flex items-center gap-4 flex-1">
+                  <span class="ex-icon" style="font-size:10px">B</span>
+                  <span>${exB.name}</span>
+                  <span class="text-secondary" style="font-size:11px">${pair.b.sets}x${pair.b.reps}</span>
+                </div>
+              ` : ''}
+              <button class="btn-remove-pair" data-di="${di}" data-pi="${pi}" style="background:none;border:none;color:var(--danger);cursor:pointer;padding:4px">&#10005;</button>
+            </div>
+          `;
+        });
+
+        dhtml += `
+            <button class="btn btn-sm btn-secondary btn-block btn-add-exercise" data-di="${di}" style="margin-top:8px">+ Ejercicio</button>
+          </div>
+        `;
+      });
+
+      daysEl.innerHTML = dhtml;
+
+      // Bind day name/focus inputs
+      $$('.day-name-input').forEach(inp => {
+        inp.addEventListener('change', () => {
+          routineState.days[parseInt(inp.dataset.di)].name = inp.value;
+        });
+      });
+      $$('.day-focus-input').forEach(inp => {
+        inp.addEventListener('change', () => {
+          routineState.days[parseInt(inp.dataset.di)].focus = inp.value;
+        });
+      });
+
+      // Remove day
+      $$('.btn-remove-day').forEach(btn => {
+        btn.addEventListener('click', () => {
+          routineState.days.splice(parseInt(btn.dataset.di), 1);
+          renderDaysBuilder();
+        });
+      });
+
+      // Remove pair
+      $$('.btn-remove-pair').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const di = parseInt(btn.dataset.di);
+          const pi = parseInt(btn.dataset.pi);
+          routineState.days[di].pairs.splice(pi, 1);
+          renderDaysBuilder();
+        });
+      });
+
+      // Add exercise
+      $$('.btn-add-exercise').forEach(btn => {
+        btn.addEventListener('click', () => {
+          showAddExerciseModal(parseInt(btn.dataset.di), routineState, renderDaysBuilder);
+        });
+      });
+    }
+
+    // Events
+    $('#btn-back-creator').addEventListener('click', () => {
+      renderWorkout(container);
+    });
+
+    $('#btn-fewer-weeks').addEventListener('click', () => {
+      if (routineState.weeks > 1) {
+        routineState.weeks--;
+        $('#week-count').textContent = routineState.weeks;
+      }
+    });
+
+    $('#btn-more-weeks').addEventListener('click', () => {
+      if (routineState.weeks < 8) {
+        routineState.weeks++;
+        $('#week-count').textContent = routineState.weeks;
+      }
+    });
+
+    $('#btn-add-day').addEventListener('click', addDay);
+
+    $('#btn-save-routine').addEventListener('click', async () => {
+      const name = $('#routine-name').value.trim();
+      if (!name) { showToast('Ponle un nombre a la rutina'); return; }
+      if (routineState.days.length === 0) { showToast('Agrega al menos un dia'); return; }
+
+      const weeks = [];
+      for (let w = 0; w < routineState.weeks; w++) {
+        weeks.push({
+          days: routineState.days.map((d, di) => ({
+            dayNumber: di + 1,
+            name: d.name || `Dia ${di + 1}`,
+            focus: d.focus || '',
+            pairs: d.pairs,
+          })),
+        });
+      }
+
+      const record = {
+        name,
+        weeks,
+        createdAt: new Date().toISOString(),
+      };
+
+      await dbPut('customRoutines', record);
+      state.activeRoutineSource = null;
+      state.selectedWeek = 0;
+      renderWorkout(container);
+      showToast('Rutina guardada!');
+    });
+
+    // Start with one day
+    addDay();
+  }
+
+  // ---- Add Exercise Modal for Custom Routine ----
+  function showAddExerciseModal(dayIndex, routineState, renderCallback) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay open';
+
+    const allExercises = Object.entries(EXERCISES);
+    const muscleGroups = [...new Set(allExercises.flatMap(([_, e]) => e.muscles || []))].sort();
+
+    overlay.innerHTML = `
+      <div class="modal" style="max-height:85vh;overflow-y:auto">
+        <div class="modal-header">
+          <h3 class="modal-title">Agregar ejercicio</h3>
+          <button class="modal-close">&times;</button>
+        </div>
+
+        <input class="form-input mb-8" id="modal-ex-search" placeholder="Buscar ejercicio...">
+
+        <div class="flex gap-4 flex-wrap mb-8" id="modal-muscle-filters">
+          ${muscleGroups.map(m => `<button class="muscle-chip" data-muscle="${m}">${m}</button>`).join('')}
+        </div>
+
+        <div id="modal-ex-list" style="max-height:40vh;overflow-y:auto"></div>
+
+        <div class="card mt-12" id="modal-selected-section" style="display:none">
+          <div class="form-label">Ejercicio A: <span id="modal-sel-a-name"></span></div>
+          <div class="flex gap-8 mb-8">
+            <div>
+              <label class="form-label" style="font-size:11px">Sets</label>
+              <input class="form-input" id="modal-sets-a" type="number" value="3" min="1" max="10" style="width:60px">
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px">Reps</label>
+              <input class="form-input" id="modal-reps-a" value="8-12" style="width:80px">
+            </div>
+          </div>
+
+          <div id="modal-b-section">
+            <div class="form-label">Ejercicio B (superserie, opcional):</div>
+            <button class="btn btn-sm btn-secondary mb-8" id="modal-pick-b">Elegir ejercicio B</button>
+            <div id="modal-sel-b-info" style="display:none">
+              <div class="form-label">B: <span id="modal-sel-b-name"></span> <button class="btn btn-sm" id="modal-clear-b" style="padding:0 6px;font-size:11px">&#10005;</button></div>
+              <div class="flex gap-8">
+                <div>
+                  <label class="form-label" style="font-size:11px">Sets</label>
+                  <input class="form-input" id="modal-sets-b" type="number" value="3" min="1" max="10" style="width:60px">
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px">Reps</label>
+                  <input class="form-input" id="modal-reps-b" value="8-12" style="width:80px">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-primary btn-block mt-12" id="modal-confirm-add">Agregar</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    let selectedA = null;
+    let selectedB = null;
+    let pickingB = false;
+    let filterMuscle = null;
+
+    function renderExList() {
+      const search = ($('#modal-ex-search')?.value || '').toLowerCase();
+      const list = allExercises.filter(([id, ex]) => {
+        if (search && !ex.name.toLowerCase().includes(search) && !id.toLowerCase().includes(search)) return false;
+        if (filterMuscle && !(ex.muscles || []).includes(filterMuscle)) return false;
+        return true;
+      });
+
+      const listEl = $('#modal-ex-list');
+      listEl.innerHTML = list.slice(0, 30).map(([id, ex]) => `
+        <div class="exercise-catalog-item" data-id="${id}" style="padding:8px;cursor:pointer;border-bottom:1px solid var(--border)">
+          <div style="font-weight:500">${ex.name}</div>
+          <div style="font-size:11px;color:var(--text-secondary)">${(ex.muscles || []).join(', ')}</div>
+        </div>
+      `).join('') + (list.length > 30 ? '<div class="text-secondary" style="padding:8px;font-size:11px">Escribe para filtrar mas...</div>' : '');
+
+      $$('#modal-ex-list .exercise-catalog-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const exId = el.dataset.id;
+          const exData = EXERCISES[exId];
+          if (pickingB) {
+            selectedB = exId;
+            pickingB = false;
+            $('#modal-sel-b-name').textContent = exData.name;
+            $('#modal-sel-b-info').style.display = '';
+            $('#modal-pick-b').style.display = 'none';
+          } else {
+            selectedA = exId;
+            $('#modal-sel-a-name').textContent = exData.name;
+            $('#modal-selected-section').style.display = '';
+          }
+        });
+      });
+    }
+
+    renderExList();
+
+    $('#modal-ex-search').addEventListener('input', renderExList);
+
+    $$('#modal-muscle-filters .muscle-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const m = chip.dataset.muscle;
+        if (filterMuscle === m) {
+          filterMuscle = null;
+          chip.classList.remove('active');
+        } else {
+          $$('#modal-muscle-filters .muscle-chip').forEach(c => c.classList.remove('active'));
+          filterMuscle = m;
+          chip.classList.add('active');
+        }
+        renderExList();
+      });
+    });
+
+    $('#modal-pick-b').addEventListener('click', () => {
+      pickingB = true;
+      showToast('Selecciona el ejercicio B de la lista');
+    });
+
+    $('#modal-clear-b').addEventListener('click', () => {
+      selectedB = null;
+      $('#modal-sel-b-info').style.display = 'none';
+      $('#modal-pick-b').style.display = '';
+    });
+
+    $('#modal-confirm-add').addEventListener('click', () => {
+      if (!selectedA) { showToast('Selecciona un ejercicio'); return; }
+      const pair = {
+        a: { id: selectedA, sets: parseInt($('#modal-sets-a').value) || 3, reps: $('#modal-reps-a').value || '8-12' },
+      };
+      if (selectedB) {
+        pair.b = { id: selectedB, sets: parseInt($('#modal-sets-b').value) || 3, reps: $('#modal-reps-b').value || '8-12' };
+      }
+      routineState.days[dayIndex].pairs.push(pair);
+      overlay.remove();
+      renderCallback();
+    });
+
+    overlay.querySelector('.modal-close').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  }
+
   // ---- Day Detail ----
+  function getDisplayName(exerciseId) {
+    if (state.dayOverrides[exerciseId]) return state.dayOverrides[exerciseId];
+    const ex = EXERCISES[exerciseId];
+    return ex ? ex.name : exerciseId;
+  }
+
   function renderDayDetail(container) {
-    const week = ROUTINES_SEBASTIAN.weeks[state.selectedWeek];
+    const routine = state.activeRoutineSource && state.activeRoutineSource !== 'default'
+      ? state.customRoutinesList.find(r => r.id === state.activeRoutineSource)
+      : null;
+    const week = routine ? routine.weeks[state.selectedWeek] : ROUTINES_SEBASTIAN.weeks[state.selectedWeek];
     const day = week.days[state.selectedDay];
+
+    const hasOverrides = Object.keys(state.dayOverrides).length > 0;
 
     let html = `
       <div class="flex items-center mb-16">
@@ -494,6 +896,7 @@
           <div class="card-subtitle" style="margin-bottom:0">${day.focus}</div>
         </div>
       </div>
+      ${hasOverrides ? '<div class="text-secondary" style="font-size:11px;margin-bottom:8px">* Ejercicios editados para esta sesion</div>' : ''}
     `;
 
     if (day.isCalisthenics) {
@@ -506,10 +909,15 @@
             </div>
         `;
         block.exercises.forEach(ex => {
-          const exData = EXERCISES[ex.id];
+          const displayName = getDisplayName(ex.id);
+          const isOverridden = !!state.dayOverrides[ex.id];
           html += `
-            <div class="exercise-item mb-8" data-exercise="${ex.id}">
-              <div class="ex-name">${exData ? exData.name : ex.id}</div>
+            <div class="exercise-item mb-8">
+              <div class="ex-name flex-1" data-exercise="${ex.id}" style="cursor:pointer">
+                ${displayName}
+                ${isOverridden ? ' <span style="font-size:10px;color:var(--text-muted)">*</span>' : ''}
+              </div>
+              <button class="btn-edit-ex" data-exid="${ex.id}" title="Editar nombre" style="background:none;border:none;color:var(--text-muted);font-size:14px;padding:4px 6px;cursor:pointer">&#9998;</button>
               <div class="ex-info">
                 ${ex.sets ? ex.sets + ' x ' : ''}${ex.reps || ex.time || ''}
                 ${ex.variant ? `<br><span class="variant-badge">${ex.variant}</span>` : ''}
@@ -521,25 +929,33 @@
       });
     } else {
       day.pairs.forEach((pair, i) => {
-        const exA = EXERCISES[pair.a.id];
-        const exB = EXERCISES[pair.b.id];
+        const nameA = getDisplayName(pair.a.id);
+        const nameB = getDisplayName(pair.b.id);
+        const overA = !!state.dayOverrides[pair.a.id];
+        const overB = !!state.dayOverrides[pair.b.id];
 
         html += `
           <div class="pair-row">
             <div class="pair-label">
               <span class="superset-badge">SS ${i + 1}</span>
             </div>
-            <div class="exercise-item" data-exercise="${pair.a.id}">
+            <div class="exercise-item">
               <span class="ex-icon">A</span>
-              <div class="ex-name">
-                ${exA ? exA.name : pair.a.id}
+              <div class="ex-name flex-1" data-exercise="${pair.a.id}" style="cursor:pointer">
+                ${nameA}
                 ${pair.a.optional ? '<span class="optional-tag"> OPC</span>' : ''}
+                ${overA ? ' <span style="font-size:10px;color:var(--text-muted)">*</span>' : ''}
               </div>
+              <button class="btn-edit-ex" data-exid="${pair.a.id}" title="Editar nombre" style="background:none;border:none;color:var(--text-muted);font-size:14px;padding:4px 6px;cursor:pointer">&#9998;</button>
               <div class="ex-info">${pair.a.sets} x ${pair.a.reps}</div>
             </div>
-            <div class="exercise-item superset-b" data-exercise="${pair.b.id}">
+            <div class="exercise-item superset-b">
               <span class="ex-icon">B</span>
-              <div class="ex-name">${exB ? exB.name : pair.b.id}</div>
+              <div class="ex-name flex-1" data-exercise="${pair.b.id}" style="cursor:pointer">
+                ${nameB}
+                ${overB ? ' <span style="font-size:10px;color:var(--text-muted)">*</span>' : ''}
+              </div>
+              <button class="btn-edit-ex" data-exid="${pair.b.id}" title="Editar nombre" style="background:none;border:none;color:var(--text-muted);font-size:14px;padding:4px 6px;cursor:pointer">&#9998;</button>
               <div class="ex-info">${pair.b.sets} x ${pair.b.reps}</div>
             </div>
           </div>
@@ -548,6 +964,7 @@
     }
 
     html += `
+      ${hasOverrides ? '<button class="btn btn-sm btn-secondary btn-block mb-8" id="btn-clear-overrides">Restaurar nombres originales</button>' : ''}
       <div class="mt-16 btn-group">
         <button class="btn btn-primary flex-1" id="btn-start-workout">Empezar entreno</button>
         <button class="btn btn-secondary" id="btn-reorder" title="Reordenar ejercicios">&#8693;</button>
@@ -559,6 +976,7 @@
     // Events
     $('#btn-back').addEventListener('click', () => {
       state.selectedDay = null;
+      state.dayOverrides = {};
       renderWorkout(container);
     });
 
@@ -570,8 +988,37 @@
       showToast('Arrastra para reordenar - proximamente');
     });
 
+    // Edit exercise name buttons
+    $$('.btn-edit-ex').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const exId = btn.dataset.exid;
+        const originalName = EXERCISES[exId] ? EXERCISES[exId].name : exId;
+        const current = state.dayOverrides[exId] || originalName;
+        const newName = prompt('Cambiar ejercicio (escribe el que vas a hacer):', current);
+        if (newName !== null && newName.trim() !== '') {
+          const trimmed = newName.trim();
+          if (trimmed === originalName) {
+            delete state.dayOverrides[exId];
+          } else {
+            state.dayOverrides[exId] = trimmed;
+          }
+          renderDayDetail(container);
+        }
+      });
+    });
+
+    // Clear overrides
+    const clearBtn = $('#btn-clear-overrides');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        state.dayOverrides = {};
+        renderDayDetail(container);
+      });
+    }
+
     // Exercise detail taps
-    $$('.exercise-item').forEach(el => {
+    $$('[data-exercise]').forEach(el => {
       el.addEventListener('click', () => {
         showExerciseDetail(el.dataset.exercise);
       });
@@ -630,35 +1077,45 @@
     if (day.isCalisthenics) {
       day.blocks.forEach(block => {
         block.exercises.forEach(ex => {
-          exercises.push({
+          const entry = {
             id: ex.id,
             targetSets: parseInt(ex.sets) || 3,
             targetReps: ex.reps || ex.time || '',
             variant: ex.variant || null,
             sets: [],
             done: false,
-          });
+          };
+          if (state.dayOverrides[ex.id]) entry.customName = state.dayOverrides[ex.id];
+          exercises.push(entry);
         });
       });
     } else {
       day.pairs.forEach(pair => {
-        exercises.push({
+        const entryA = {
           id: pair.a.id,
           targetSets: pair.a.sets,
           targetReps: pair.a.reps,
           optional: pair.a.optional || false,
           sets: [],
           done: false,
-        });
-        exercises.push({
+        };
+        if (state.dayOverrides[pair.a.id]) entryA.customName = state.dayOverrides[pair.a.id];
+        exercises.push(entryA);
+
+        const entryB = {
           id: pair.b.id,
           targetSets: pair.b.sets,
           targetReps: pair.b.reps,
           sets: [],
           done: false,
-        });
+        };
+        if (state.dayOverrides[pair.b.id]) entryB.customName = state.dayOverrides[pair.b.id];
+        exercises.push(entryB);
       });
     }
+
+    // Clear overrides after passing them to the workout
+    state.dayOverrides = {};
 
     state.activeWorkout = {
       dayName: day.name,
@@ -1260,13 +1717,30 @@
     }
 
     let totalCal = 0;
-    dayPlan.meals.forEach(m => { totalCal += m.calories || 0; });
+    let eatenCal = 0;
+    dayPlan.meals.forEach((m, i) => {
+      const cal = m.calories || 0;
+      totalCal += cal;
+      if (checkedSet.has(`${dayKey}-${i}`)) eatenCal += cal;
+    });
+
+    const pct = totalCal > 0 ? Math.round((eatenCal / totalCal) * 100) : 0;
+    const isOver = pct > 100;
+    const catMsg = getCatMessage(pct);
 
     let html = `
-      <div class="card mb-8" style="padding:10px 14px">
-        <div class="flex justify-between items-center">
-          <span class="text-secondary" style="font-size:13px">${dayKey.charAt(0).toUpperCase() + dayKey.slice(1)}</span>
-          <span class="stat-value" style="font-size:14px">${totalCal} kcal total</span>
+      <div class="calorie-progress-wrap">
+        <div class="calorie-progress-header">
+          <span class="calorie-progress-label">${dayKey.charAt(0).toUpperCase() + dayKey.slice(1)}</span>
+          <span class="calorie-progress-value">${eatenCal} / ${totalCal} kcal</span>
+        </div>
+        <div class="calorie-progress-bar">
+          <div class="calorie-progress-fill ${isOver ? 'over' : ''}" style="width:${Math.min(pct, 100)}%"></div>
+        </div>
+        <div class="calorie-progress-pct">${pct}%</div>
+        <div class="calorie-cat-mascot">
+          <img src="icon-192.png" alt="Michimameitor">
+          <span class="calorie-cat-msg">${catMsg}</span>
         </div>
       </div>
     `;
@@ -1277,7 +1751,7 @@
       html += `
         <div class="meal-plan-item ${isChecked ? 'checked' : ''}">
           <label class="meal-check">
-            <input type="checkbox" data-mealkey="${mealKey}" ${isChecked ? 'checked' : ''}>
+            <input type="checkbox" data-mealkey="${mealKey}" data-cal="${meal.calories || 0}" ${isChecked ? 'checked' : ''}>
             <span class="checkmark"></span>
           </label>
           <div style="flex:1;min-width:0">
@@ -1299,15 +1773,85 @@
         if (e.target.checked) {
           await dbPut('meal-checks', { mealKey, date: todayStr, timestamp: new Date().toISOString() });
           e.target.closest('.meal-plan-item')?.classList.add('checked');
+          showCatFeedAnimation(e.target.dataset.cal);
         } else {
-          // Remove the check
           const allChecks = await dbGetAll('meal-checks', 'date', todayStr);
           const toRemove = allChecks.find(c => c.mealKey === mealKey);
           if (toRemove) await dbDelete('meal-checks', toRemove.id);
           e.target.closest('.meal-plan-item')?.classList.remove('checked');
         }
+        // Update progress bar
+        updateCalorieProgress(dayIdx);
       });
     });
+  }
+
+  function getCatMessage(pct) {
+    if (pct === 0) return 'Miau... tengo hambre! Alimentame!';
+    if (pct < 25) return 'Apenas un bocado... necesito mas!';
+    if (pct < 50) return 'Vamos bien, pero quiero mas!';
+    if (pct < 75) return 'Mmm rico! Sigue asi!';
+    if (pct < 100) return 'Ya casi! Un poco mas y estare enorme!';
+    if (pct === 100) return 'MIAU! Estoy satisfecho y mamadisimo!';
+    return 'Uff... me diste de mas! Pero gracias!';
+  }
+
+  async function updateCalorieProgress(dayIdx) {
+    const dayNames = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
+    const dayKey = dayNames[dayIdx];
+    const dayPlan = state._menuData?.days[dayKey];
+    if (!dayPlan || !dayPlan.meals) return;
+
+    const todayStr = today();
+    const checks = await dbGetAll('meal-checks', 'date', todayStr) || [];
+    const checkedSet = new Set(checks.map(c => c.mealKey));
+
+    let totalCal = 0, eatenCal = 0;
+    dayPlan.meals.forEach((m, i) => {
+      const cal = m.calories || 0;
+      totalCal += cal;
+      if (checkedSet.has(`${dayKey}-${i}`)) eatenCal += cal;
+    });
+
+    const pct = totalCal > 0 ? Math.round((eatenCal / totalCal) * 100) : 0;
+    const isOver = pct > 100;
+
+    const fill = document.querySelector('.calorie-progress-fill');
+    const valEl = document.querySelector('.calorie-progress-value');
+    const pctEl = document.querySelector('.calorie-progress-pct');
+    const msgEl = document.querySelector('.calorie-cat-msg');
+    if (fill) {
+      fill.style.width = Math.min(pct, 100) + '%';
+      fill.classList.toggle('over', isOver);
+    }
+    if (valEl) valEl.textContent = `${eatenCal} / ${totalCal} kcal`;
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (msgEl) msgEl.textContent = getCatMessage(pct);
+  }
+
+  function showCatFeedAnimation(calories) {
+    const overlay = document.createElement('div');
+    overlay.className = 'cat-feed-overlay';
+
+    const cal = parseInt(calories) || 0;
+    const phrases = [
+      'Nam nam!', 'Miau!', 'Delicioso!', 'Mas fuerte!',
+      'Creciendo!', 'Proteina!', 'Al gym!', 'Purrfecto!'
+    ];
+    const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+    const foodEmojis = ['🍗', '🥩', '🍖', '🥚', '🥛', '🐟', '💪', '🔥'];
+    const emoji = foodEmojis[Math.floor(Math.random() * foodEmojis.length)];
+
+    overlay.innerHTML = `
+      <div class="cat-feed-popup" style="position:relative">
+        <span class="cat-feed-emoji">${emoji}</span>
+        <img src="icon-192.png" alt="Michimameitor">
+        <div class="cat-feed-text">${phrase}${cal ? ' +' + cal + ' kcal' : ''}</div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    setTimeout(() => overlay.remove(), 1300);
   }
 
   function showFreeMealModal() {

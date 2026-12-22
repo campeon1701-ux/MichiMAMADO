@@ -205,6 +205,119 @@
       color: var(--warning);
       margin-top: 4px;
     }
+
+    /* ---- Calorie Progress Bar ---- */
+    .calorie-progress-wrap {
+      background: var(--bg-card);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .calorie-progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .calorie-progress-label {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .calorie-progress-value {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .calorie-progress-bar {
+      width: 100%;
+      height: 14px;
+      background: var(--bg-main);
+      border-radius: 7px;
+      overflow: hidden;
+      position: relative;
+    }
+    .calorie-progress-fill {
+      height: 100%;
+      border-radius: 7px;
+      background: linear-gradient(90deg, var(--accent), var(--success));
+      transition: width 0.6s cubic-bezier(.4,0,.2,1);
+      min-width: 0;
+    }
+    .calorie-progress-fill.over {
+      background: linear-gradient(90deg, var(--warning), #e17055);
+    }
+    .calorie-progress-pct {
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: right;
+      margin-top: 4px;
+    }
+    .calorie-cat-mascot {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .calorie-cat-mascot img {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .calorie-cat-msg {
+      font-size: 12px;
+      color: var(--accent-light);
+      font-style: italic;
+    }
+
+    /* ---- Cat Feeding Animation ---- */
+    .cat-feed-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 9999;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cat-feed-popup {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      animation: catFeedIn 1.2s ease-out forwards;
+    }
+    .cat-feed-popup img {
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      object-fit: cover;
+      filter: drop-shadow(0 0 20px rgba(108,92,231,0.6));
+    }
+    .cat-feed-popup .cat-feed-text {
+      margin-top: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--success);
+      text-shadow: 0 0 10px rgba(0,184,148,0.5);
+      text-align: center;
+    }
+    .cat-feed-popup .cat-feed-emoji {
+      font-size: 28px;
+      animation: floatUp 1s ease-out forwards;
+      position: absolute;
+      top: -10px;
+    }
+    @keyframes catFeedIn {
+      0% { transform: scale(0.3) translateY(40px); opacity: 0; }
+      40% { transform: scale(1.15) translateY(-10px); opacity: 1; }
+      60% { transform: scale(0.95) translateY(0); opacity: 1; }
+      80% { transform: scale(1.02); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 0; }
+    }
+    @keyframes floatUp {
+      0% { transform: translateY(0); opacity: 1; }
+      100% { transform: translateY(-50px); opacity: 0; }
+    }
     .day-tabs {
       display: flex;
       gap: 4px;
